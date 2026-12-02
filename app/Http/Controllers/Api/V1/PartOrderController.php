@@ -19,7 +19,18 @@ class PartOrderController extends Controller
     public function store(Request $request, PartOrderService $service)
     {
         $request->validate(['client_request_id' => ['sometimes', 'uuid']]);
-        $data = $request->validate(['items' => ['required', 'array', 'list', 'min:1', 'max:20'], 'items.*' => ['array:listing_id,quantity'], 'items.*.listing_id' => ['required', 'integer', 'min:1', 'distinct'], 'items.*.quantity' => ['required', 'integer', 'between:1,1000'], 'fulfillment' => ['required', 'in:delivery,pickup'], 'recipient_name' => ['required', 'string', 'max:100'], 'contact_phone' => ['required', 'string', 'regex:/^\+[1-9][0-9]{7,14}$/'], 'delivery_address' => ['required_if:fulfillment,delivery', 'nullable', 'string', 'max:1000']]);
+        $data = $request->validate([
+            'items' => ['required', 'array', 'list', 'min:1', 'max:20'],
+            'items.*' => ['array:listing_id,quantity,expected_unit_price'],
+            'items.*.listing_id' => ['required', 'integer', 'min:1', 'distinct'],
+            'items.*.quantity' => ['required', 'integer', 'between:1,1000'],
+            'items.*.expected_unit_price' => ['sometimes', 'regex:/^\d{1,14}(?:\.\d{1,2})?$/D'],
+            'expected_currency' => ['sometimes', 'string', 'regex:/^[A-Z]{3}$/D'],
+            'fulfillment' => ['required', 'in:delivery,pickup'],
+            'recipient_name' => ['required', 'string', 'max:100'],
+            'contact_phone' => ['required', 'string', 'regex:/^\+[1-9][0-9]{7,14}$/'],
+            'delivery_address' => ['required_if:fulfillment,delivery', 'nullable', 'string', 'max:1000'],
+        ]);
 
         if ($request->has('client_request_id')) {
             $data['client_request_id'] = $request->input('client_request_id');

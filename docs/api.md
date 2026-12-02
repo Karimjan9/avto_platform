@@ -167,6 +167,8 @@ Rad etilgan e'lonning egasi `moderation_reason` ni ko'radi. Tahrirdan so'ng bu s
 
 ## Salon va do'konlar
 
+Mobil sotuvchi sahifasi, do'kon/shaxsiy sotuvchi identifikatorlari, ochiq e'lonlar va faqat tugallangan xariddan keyingi sharhlar: [Sotuvchi profili va sharhlar](seller-profiles-reviews.md).
+
 `/me/businesses` uchun GET/POST, `/me/businesses/{id}` uchun GET/PUT/DELETE mavjud. Yaratish/tahrir payload'i:
 
 ```json

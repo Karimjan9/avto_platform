@@ -23,6 +23,67 @@ class MarketplaceCommerceTest extends TestCase
         return ['items' => [['listing_id' => $listing, 'quantity' => $quantity]], 'fulfillment' => 'pickup', 'recipient_name' => 'Xaridor', 'contact_phone' => '+998901234567'];
     }
 
+    public function test_order_rejects_a_changed_approved_price_without_reserving_any_stock(): void
+    {
+        $company = $this->company();
+        $first = $this->offer($company, stock: 3);
+        $second = $this->offer($company, stock: 4);
+        Sanctum::actingAs(User::factory()->create());
+        $data = $this->order($first->id);
+        $data['items'][0]['expected_unit_price'] = '12.34';
+        $data['items'][] = ['listing_id' => $second->id, 'quantity' => 1, 'expected_unit_price' => '12.34'];
+        $second->update(['price' => '15.00']);
+
+        $this->postJson('/api/v1/me/orders', $data)->assertConflict();
+        $this->assertDatabaseCount('part_orders', 0);
+        $this->assertSame(3, $first->fresh()->partDetails->stock_quantity);
+        $this->assertSame(4, $second->fresh()->partDetails->stock_quantity);
+    }
+
+    public function test_accepted_price_is_frozen_for_idempotent_order_retries_after_market_price_changes(): void
+    {
+        $offer = $this->offer($this->company(), stock: 5);
+        Sanctum::actingAs(User::factory()->create());
+        $data = $this->order($offer->id);
+        $data['client_request_id'] = (string) Str::uuid();
+        $data['items'][0]['expected_unit_price'] = '12.34';
+        $id = $this->postJson('/api/v1/me/orders', $data)->assertCreated()->assertJsonPath('data.total', '24.68')->json('data.id');
+        $offer->update(['price' => '99.00']);
+
+        $this->postJson('/api/v1/me/orders', $data)->assertCreated()->assertJsonPath('data.id', $id)->assertJsonPath('data.total', '24.68');
+        $this->assertSame(3, $offer->fresh()->partDetails->stock_quantity);
+        $this->assertDatabaseCount('part_orders', 1);
+        $data['items'][0]['expected_unit_price'] = '99.00';
+        $this->postJson('/api/v1/me/orders', $data)->assertConflict();
+        $this->assertSame(3, $offer->fresh()->partDetails->stock_quantity);
+    }
+
+    public function test_optional_expected_order_price_rejects_invalid_money_formats(): void
+    {
+        $offer = $this->offer($this->company());
+        Sanctum::actingAs(User::factory()->create());
+        foreach (['-1.00', '12.345', '1e2', '100000000000000.00', null, []] as $price) {
+            $data = $this->order($offer->id);
+            $data['items'][0]['expected_unit_price'] = $price;
+            $this->postJson('/api/v1/me/orders', $data)->assertUnprocessable()->assertJsonValidationErrors('items.0.expected_unit_price');
+        }
+        $this->assertDatabaseCount('part_orders', 0);
+    }
+
+    public function test_order_rejects_changed_approved_currency_even_when_price_is_unchanged(): void
+    {
+        $offer = $this->offer($this->company(), stock: 5);
+        Sanctum::actingAs(User::factory()->create());
+        $data = $this->order($offer->id);
+        $data['expected_currency'] = $offer->currency;
+        $data['items'][0]['expected_unit_price'] = $offer->price;
+        $offer->update(['currency' => $offer->currency === 'USD' ? 'UZS' : 'USD']);
+
+        $this->postJson('/api/v1/me/orders', $data)->assertConflict();
+        $this->assertDatabaseCount('part_orders', 0);
+        $this->assertSame(5, $offer->fresh()->partDetails->stock_quantity);
+    }
+
     public function test_order_reserves_stock_prevents_overselling_and_cancel_restores_once(): void
     {
         $company = $this->company();

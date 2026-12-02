@@ -33,6 +33,14 @@ class PartOrderService
             $currency = null;
             foreach ($items as $item) {
                 $offer = Listing::published()->where('section', 'parts')->whereNotNull('business_id')->whereKey($item['listing_id'])->lockForUpdate()->firstOrFail();
+                if (array_key_exists('expected_currency', $data)) {
+                    abort_if($data['expected_currency'] !== $offer->currency, 409, 'Valyuta o‘zgargan. Buyurtmani tekshirib, qayta tasdiqlang.');
+                }
+                // Compare the approved amount while holding the same lock used
+                // for reservation. Omitted prices preserve older client behavior.
+                if (array_key_exists('expected_unit_price', $item)) {
+                    abort_if(Money::cents((string) $item['expected_unit_price']) !== Money::cents($offer->price), 409, 'Narx o‘zgargan. Buyurtmani tekshirib, qayta tasdiqlang.');
+                }
                 $details = $offer->partDetails()->lockForUpdate()->firstOrFail();
                 abort_if($offer->user_id === $buyer->id, 422, 'O‘z mahsulotingizga buyurtma berib bo‘lmaydi.');
                 if ($businessId !== null) {

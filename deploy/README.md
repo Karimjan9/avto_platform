@@ -27,6 +27,12 @@ Oxirgi argument har release uchun yangi UTC vaqt identifikatori bo'lishi kerak. 
 
 Oldingi release yo'li `/var/www/avto-platform/previous-release` faylida saqlanadi. Kodni qaytarish uchun `current` symlink'ini oldingi release'ga almashtiring, PHP FPM'ni reload qiling va worker'ni restart qiling. Migratsiyalar avtomatik orqaga qaytarilmaydi; baza o'zgarishlarini alohida tekshiring.
 
+## Sotuvchi profili va sharhlar migratsiyasi
+
+Sotuvchi profili/sharhlar relizini mobil mijozdan oldin backendga joylang. Oddiy release skripti yangi `2026_12_02_120000_create_seller_reviews.php` migratsiyasini ham qo'llashi kerak; u faqat `seller_reviews` jadvalini, xaridga bog'liq tashqi kalitlar va har buyurtmaga bitta sharh unique cheklovini yaratadi. Test sharhlari, foydalanuvchilar yoki reytinglar kiritilmaydi. Avvalgi chat relizi hali o'rnatilmagan muhitda `2026_12_01_120000_create_marketplace_conversations.php` ham pending bo'ladi.
+
+Lokal tekshiruv `DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:` va `FIREBASE_ENABLED=false` bilan `tests/Feature/SellerProfileReviewTest.php` orqali bajariladi; tekshiruv uchun production bazasida migrate/seed ishlatmang. Release'dan keyin `artisan migrate:status`, ochiq faol biznes profili, bo'sh sharh statistikasi va `/me/` yo'llarining tokensiz `401` javobini tekshiring. Haqiqiy xaridor nomidan sharh yaratish tekshiruv qadami emas. Yangi sharhlar yozilgach, kod rollback uchun jadvalni tushirmang: sharh ma'lumotlari va xarid isboti saqlanishi kerak.
+
 ## Xizmatlar
 
 - Nginx: `/etc/nginx/sites-available/platform.buxoroavto.uz`.
@@ -54,7 +60,7 @@ Bu sozlamalar cheksiz foydalanuvchi sig'imini kafolatlamaydi. Katta katalogda qi
 
 ## DNS va HTTPS
 
-2026-10-19 kuni tekshirildi: `platform` A yozuvi `169.58.252.161` ga yo'naltirilgan, HTTPS va HTTP → HTTPS yo'naltirish ishlayapti. Let's Encrypt sertifikati 2027-01-16 gacha amal qiladi; `/up` HTTPS orqali `200 OK` qaytaradi.
+2026-12-02 (Toshkent vaqti) kuni `platform.buxoroavto.uz` sertifikati yangilandi. `platform` A yozuvi `169.58.252.161` ga yo'naltirilgan; HTTP → HTTPS `301`, `/up` va katalog/e'lonlar API'lari HTTPS orqali `200 OK` qaytardi. Yangi Let's Encrypt sertifikati **2027-03-01 19:06:23 UTC** (Toshkentda **2027-03-02 00:06:23**) gacha amal qiladi. SHA-256 fingerprint: `33:7A:0B:68:43:88:E1:E5:93:1C:83:91:B8:23:D3:BC:00:B3:B9:9C:8B:E0:7E:F7:F5:B9:05:48:71:81:E7:33`.
 
 `/usr/local/sbin/avto-enable-platform-tls` DNS tayyor bo'lgach sertifikatni oldi va HTTPS'ni yoqdi. `avto-platform-tls.timer` muvaffaqiyatdan so'ng avtomatik o'chgan. Yangi serverda yoki DNS qayta tayyorlanganda xizmatni qo'lda ishga tushirish mumkin:
 
@@ -64,6 +70,12 @@ journalctl -u avto-platform-tls.service -n 30 --no-pager
 ```
 
 Keyingi sertifikat yangilanishlarini mavjud `certbot.timer` bajaradi. Nginx reload hook: `/etc/letsencrypt/renewal-hooks/deploy/50-avto-nginx-reload`.
+
+2026-12-02 tekshiruvida `certbot.timer` enabled/active, so'nggi rejalashtirilgan ishlar muvaffaqiyatli edi. Faqat platforma sertifikati uchun `certbot renew --cert-name platform.buxoroavto.uz --dry-run --non-interactive --no-random-sleep-on-renew` sinovi o'tdi; keyin bir marta `--force-renewal` bilan yangilandi. Rejalashtirilgan yangilanishlarda `--force-renewal` ishlatmang. Certbot 2.9.0, webroot `/var/www/letsencrypt`; vhost o'zgartirilmadi. `nginx -t` va sertifikat zanjiri tekshirilib, Nginx reload qilindi. Oldingi lineage (maxfiy kaliti bilan), vhost va reload hook root uchun yopiq `/root/avto-deploy/backups/platform-tls-20261201T200423Z` ichida saqlangan.
+
+Yangilashdan keyin Flutter SDK'dagi Dart `HttpClient` odatiy TLS tekshiruvi bilan `/up`, `/api/v1/catalog`, parts/cars e'lonlari va bitta e'lon tafsilotidan `200` oldi. Mustaqil Python/certifi tekshiruvi ham yangi fingerprint va yaroqli zanjirni tasdiqladi; tokensiz `/api/v1/me` kutilgan `401` qaytardi. Ilovada TLS tekshiruvini chetlab o'tish qo'shilmadi.
+
+Diagnostika: yangilashdan oldingi server sertifikati ham yaroqli edi (2027-01-16 gacha). Ushbu Windows kompyuteridagi Python standart CA to'plami muddati 2025-09-15 da tugagan, X1 tomonidan imzolangan eski ISRG Root X2 oraliq sertifikatini tanlab xato bergan. Certifi bilan va Dart'ning standart tekshiruvida ulanish o'tdi. Bu lokal trust store holati; operatsion tizim sertifikatlari o'zgartirilmadi. Sertifikat sanasi haqidagi xatoni serverdagi haqiqiy expiry bilan solishtiring.
 
 ## Zaxiralar
 

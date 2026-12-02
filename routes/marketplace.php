@@ -1,12 +1,14 @@
 <?php
 
 use App\Http\Controllers\Api\V1\BusinessCabinetController;
+use App\Http\Controllers\Api\V1\MarketplaceConversationController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PartOrderController;
 use App\Http\Controllers\Api\V1\PartProductController;
 use App\Http\Controllers\Api\V1\PartRequestController;
 use App\Http\Controllers\Api\V1\RentalController;
 use App\Http\Controllers\Api\V1\SavedSearchController;
+use App\Http\Controllers\Api\V1\SellerProfileController;
 use App\Http\Controllers\Api\V1\TrustController;
 use App\Http\Controllers\Api\V1\VehicleCatalogController;
 use Illuminate\Support\Facades\Route;
@@ -18,7 +20,26 @@ Route::get('parts/{product}/offers', [PartProductController::class, 'offers'])->
 Route::get('businesses/{business}/listings', [BusinessCabinetController::class, 'listings'])->whereNumber('business');
 Route::get('listings/{listing}/availability', [RentalController::class, 'availability'])->whereNumber('listing');
 
+Route::prefix('sellers/{kind}/{seller}')->whereIn('kind', ['business', 'private'])->whereNumber('seller')->name('sellers.')->group(function () {
+    Route::get('/', [SellerProfileController::class, 'show'])->name('show');
+    Route::get('listings', [SellerProfileController::class, 'listings'])->name('listings');
+    Route::get('reviews', [SellerProfileController::class, 'reviews'])->name('reviews');
+});
+
 Route::middleware('auth:sanctum')->group(function () {
+    Route::prefix('me/sellers/{kind}/{seller}')->whereIn('kind', ['business', 'private'])->whereNumber('seller')->name('me.sellers.')->group(function () {
+        Route::get('review-eligibility', [SellerProfileController::class, 'eligibility'])->name('review-eligibility');
+        Route::post('reviews', [SellerProfileController::class, 'storeReview'])->name('reviews.store');
+    });
+    Route::prefix('me/conversations')->name('me.conversations.')->group(function () {
+        Route::get('/', [MarketplaceConversationController::class, 'index'])->name('index');
+        Route::post('/', [MarketplaceConversationController::class, 'store'])->name('store');
+        Route::get('{conversation}', [MarketplaceConversationController::class, 'show'])->whereNumber('conversation')->name('show');
+        Route::get('{conversation}/messages', [MarketplaceConversationController::class, 'messages'])->whereNumber('conversation')->name('messages.index');
+        Route::post('{conversation}/messages', [MarketplaceConversationController::class, 'send'])->whereNumber('conversation')->name('messages.store');
+        Route::patch('{conversation}/read', [MarketplaceConversationController::class, 'read'])->whereNumber('conversation')->name('read');
+        Route::get('{conversation}/messages/{message}/photo', [MarketplaceConversationController::class, 'photo'])->whereNumber(['conversation', 'message'])->name('messages.photo');
+    });
     Route::post('part-products', [PartProductController::class, 'store']);
     Route::get('me/part-products', [PartProductController::class, 'mine']);
     Route::get('me/saved-searches', [SavedSearchController::class, 'index']);
