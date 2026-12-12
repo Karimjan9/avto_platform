@@ -1,0 +1,24 @@
+[Unit]
+Description=Avto marketplace chat event relay
+After=network.target
+
+[Service]
+User=avto_platform
+Group=www-data
+RuntimeDirectory=avto-chat
+RuntimeDirectoryMode=0750
+UMask=0077
+WorkingDirectory=/var/www/avto-platform/current
+ExecStart=/usr/bin/node /usr/local/lib/avto-chat/chat-relay.mjs
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+LimitNOFILE=16384
+MemoryMax=192M
+
+[Install]
+WantedBy=multi-user.target

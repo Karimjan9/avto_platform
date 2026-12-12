@@ -58,6 +58,37 @@ Yangi serverda platformaga xos ishlash sozlamalari root orqali `python3 deploy/c
 
 Bu sozlamalar cheksiz foydalanuvchi sig'imini kafolatlamaydi. Katta katalogda qidiruvdagi `%LIKE%`, chuqur offset pagination va suratlarning bir nechta o'lchamlarini alohida o'lchash kerak. Haqiqiy ma'lumotlar bilan yuklama profiliga qarab full-text qidiruv, cursor pagination, thumbnail/CDN va qo'shimcha worker/serverlar tanlanadi. Yangi yuklangan rasmlar queue orqali 640 px va 1600 px WebP nusxalarga aylantiriladi: kartochka kichik rasmni, sahifa 1600 px nusxani, zoom esa originalni oladi. Oldingi rasmlarda nusxa bo'lmasa, originalga qaytiladi. Queue va GD extension ishlashi kuzatiladi.
 
+## Web, Android va iOS uchun chat
+
+Uchala mijoz ham `/api/v1/me/conversations` API'si bilan ishlaydi. MariaDB xabarlar va o'qilgan xabar ID'larini saqlaydi. Redis sessiyalar, kesh va so'rov limitlari uchun ishlaydi. Bitta serverda Node.js 20 va ikkita Unix socket yetarli. Bir nechta ilova serveriga o'tilsa, har bir serverdagi ulanishlarga hodisalarni tarqatish ham kerak bo'ladi.
+
+Laravel `GET /api/v1/me/conversations/stream` so'rovini tekshiradi. Nginx faqat ichki yo'l orqali ulanishni Node.js xizmatiga uzatadi. PHP-FPM xabar kutib band bo'lmaydi. SSE oqimi yangilanish borligini bildiradi. Matn va rasmlarni mijoz avtorizatsiyadan o'tib API orqali oladi. Ulanish tiklanganda mijoz oxirgi xabar ID'sidan keyingi xabarlarni so'raydi.
+
+Yangi serverda chat jadvallari va indekslari migratsiyasini bajaring. Quyidagi buyruqlarni tekshirilgan release katalogida root sifatida bajaring. Sinov vaqtinchalik socketlar yaratadi va foydalanuvchi bazasiga yozmaydi.
+
+```bash
+runuser -u avto_platform -- /usr/bin/node deploy/chat-relay-check.mjs
+install -D -o root -g root -m 0644 deploy/chat-relay.mjs /usr/local/lib/avto-chat/chat-relay.mjs
+install -m 0644 deploy/avto-chat.service /etc/systemd/system/avto-chat.service
+install -m 0644 deploy/chat-nginx.conf /etc/nginx/snippets/avto-chat.conf
+systemctl daemon-reload
+systemctl enable --now avto-chat.service
+```
+
+Platformaning HTTPS `server` blokiga `include /etc/nginx/snippets/avto-chat.conf;` qatorini bir marta qo'shing. FPM pool'da rasm uchun `upload_max_filesize` kamida 8M, so'rov hajmi chegaralari esa bundan kattaroq bo'lsin. Sozlamalar o'zgarganda tekshiring va qayta yuklang.
+
+```bash
+nginx -t && systemctl reload nginx
+php-fpm8.3 -t && systemctl reload php8.3-fpm
+systemctl is-active avto-chat.service
+runuser -u www-data -- test -w /run/avto-chat/stream.sock
+runuser -u avto_platform -- test -w /run/avto-chat/publish.sock
+```
+
+Tokensiz API so'rovi 401, tashqaridan `/_avto_chat/1` so'rovi 404 qaytarishi kerak. Kabinetda tizimga kirib chatni ochganda oqimda `ready`, yangi xabarda `change` keladi. Oqim uzilsa, mijozlar API orqali davriy tekshirishga o'tadi.
+
+Oddiy PHP release'i alohida o'rnatilgan xizmatni almashtirmaydi. Xizmat kodi yoki unit o'zgarganda avvalgi nusxasini saqlang, yangisini yuqoridagidek o'rnating va `systemctl restart avto-chat.service` bajaring. Xato bo'lsa saqlangan fayllarni tiklang, `systemctl daemon-reload` va restart bajaring. PHP versiyasini qaytarishda xabarlar saqlangan jadvallarni o'chirmang.
+
 ## DNS va HTTPS
 
 2026-12-02 (Toshkent vaqti) kuni `platform.buxoroavto.uz` sertifikati yangilandi. `platform` A yozuvi `169.58.252.161` ga yo'naltirilgan; HTTP → HTTPS `301`, `/up` va katalog/e'lonlar API'lari HTTPS orqali `200 OK` qaytardi. Yangi Let's Encrypt sertifikati **2027-03-01 19:06:23 UTC** (Toshkentda **2027-03-02 00:06:23**) gacha amal qiladi. SHA-256 fingerprint: `33:7A:0B:68:43:88:E1:E5:93:1C:83:91:B8:23:D3:BC:00:B3:B9:9C:8B:E0:7E:F7:F5:B9:05:48:71:81:E7:33`.

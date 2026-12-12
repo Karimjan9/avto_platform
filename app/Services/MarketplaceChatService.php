@@ -32,7 +32,7 @@ class MarketplaceChatService
                     'type' => 'listing',
                     'listing_snapshot' => $conversation->listing_snapshot,
                 ]);
-                $conversation->update(['last_message_at' => $message->created_at]);
+                $conversation->update(['last_message_at' => $message->created_at, 'last_message_id' => $message->id]);
                 $this->notify($conversation, $message);
             }
 
@@ -40,18 +40,23 @@ class MarketplaceChatService
         });
     }
 
-    public function send(MarketplaceConversation $conversation, User $sender, array $data, ?UploadedFile $photo = null): MarketplaceMessage
+    public function send(MarketplaceConversation $conversation, User $sender, array $data, ?UploadedFile $upload = null): MarketplaceMessage
     {
         $conversation->authorizeParticipant($sender->id);
         $hash = hash('sha256', json_encode([
             'type' => $data['type'],
             'text' => $data['text'] ?? null,
-            'photo' => $photo ? hash_file('sha256', $photo->getRealPath()) : null,
+            'photo' => $upload ? hash_file('sha256', $upload->getRealPath()) : null,
         ], JSON_THROW_ON_ERROR));
         $storedPath = null;
 
         try {
-            return DB::transaction(function () use ($conversation, $sender, $data, $photo, $hash, &$storedPath) {
+            // File IO must not block other sends/read receipts on this thread.
+            if ($upload) {
+                $storedPath = $upload->store('marketplace-chat/'.$conversation->id, 'local');
+                abort_unless(is_string($storedPath) && $storedPath !== '', 503, 'The attachment could not be saved. Please retry.');
+            }
+            $saved = DB::transaction(function () use ($conversation, $sender, $data, $upload, $hash, $storedPath) {
                 $thread = MarketplaceConversation::whereKey($conversation->id)->lockForUpdate()->firstOrFail();
                 $thread->authorizeParticipant($sender->id);
                 $previous = $thread->messages()->where('sender_id', $sender->id)->where('client_request_id', $data['client_request_id'])->first();
@@ -60,28 +65,30 @@ class MarketplaceChatService
 
                     return $previous;
                 }
-                if ($photo) {
-                    $storedPath = $photo->store('marketplace-chat/'.$thread->id, 'local');
-                    abort_unless(is_string($storedPath) && $storedPath !== '', 503, 'The photo could not be saved. Please retry.');
-                }
                 $message = $thread->messages()->create([
                     'sender_id' => $sender->id,
                     'type' => $data['type'],
                     'text' => $data['text'] ?? null,
                     'listing_snapshot' => $data['type'] === 'listing' ? $thread->listing_snapshot : null,
+                    // All private uploads share the original storage columns.
                     'photo_path' => $storedPath,
-                    'photo_mime' => $photo?->getMimeType(),
-                    'photo_bytes' => $photo?->getSize(),
+                    'photo_mime' => $data['type'] === 'photo' ? $upload?->getMimeType() : null,
+                    'photo_bytes' => $upload?->getSize(),
                     'client_request_id' => $data['client_request_id'],
                     'request_hash' => $hash,
                 ]);
-                $thread->update(['last_message_at' => $message->created_at]);
+                $thread->update(['last_message_at' => $message->created_at, 'last_message_id' => $message->id]);
                 $this->notify($thread, $message);
 
                 return $message;
-            });
+            }, 3);
+            if ($storedPath && $saved->photo_path !== $storedPath) {
+                Storage::disk('local')->delete($storedPath);
+            }
+
+            return $saved;
         } catch (Throwable $exception) {
-            if (is_string($storedPath) && $storedPath !== '') {
+            if ($storedPath && ! MarketplaceMessage::where('conversation_id', $conversation->id)->where('photo_path', $storedPath)->exists()) {
                 Storage::disk('local')->delete($storedPath);
             }
             throw $exception;
@@ -97,6 +104,7 @@ class MarketplaceChatService
             abort_unless($thread->messages()->whereKey($messageId)->exists(), 422, 'The read cursor must belong to this conversation.');
             if ($messageId > ($thread->$column ?? 0)) {
                 $thread->update([$column => $messageId]);
+                $this->publish($thread);
             }
         });
     }
@@ -112,6 +120,12 @@ class MarketplaceChatService
         ];
     }
 
+    private function publish(MarketplaceConversation $conversation): void
+    {
+        $participants = [$conversation->buyer_id, $conversation->seller_id];
+        DB::afterCommit(static fn () => app(ChatUpdates::class)->publish($participants));
+    }
+
     private function notify(MarketplaceConversation $conversation, MarketplaceMessage $message): void
     {
         $recipient = $message->sender_id === $conversation->buyer_id ? $conversation->seller_id : $conversation->buyer_id;
@@ -119,5 +133,6 @@ class MarketplaceChatService
         app(MarketplaceNotifier::class)->user($recipient, 'chat_message', 'New marketplace message', [
             'conversation_id' => $conversation->id, 'message_id' => $message->id, 'listing_id' => $conversation->listing_id,
         ], 'chat-message:'.$message->id);
+        $this->publish($conversation);
     }
 }

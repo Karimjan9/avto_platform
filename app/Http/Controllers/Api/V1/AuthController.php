@@ -54,8 +54,7 @@ class AuthController extends Controller
         }
 
         return DB::transaction(function () use ($user, $data) {
-            $user->tokens()->where('name', $data['device_name'])->delete();
-
+            // A device label is not an installation ID. Only logout revokes the current token.
             return response()->json([
                 'user' => new UserResource($user), 'token' => $user->createToken($data['device_name'])->plainTextToken,
                 'token_type' => 'Bearer',

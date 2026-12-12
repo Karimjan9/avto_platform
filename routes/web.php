@@ -27,6 +27,13 @@ Route::middleware('cache.headers:private;no_store;max_age=0')->group(function ()
 Route::middleware(['auth', 'cache.headers:private;no_store;max_age=0'])->group(function () {
     Route::post('/chiqish', [SessionController::class, 'destroy'])->name('logout');
     Route::get('/kabinet', [CabinetController::class, 'index'])->name('cabinet');
+    Route::view('/kabinet/chat', 'cabinet.chat')->name('cabinet.chat');
+    Route::post('/kabinet/chat', function (\Illuminate\Http\Request $request, \App\Services\MarketplaceChatService $chat) {
+        $data = $request->validate(['listing_id' => ['required', 'integer', 'min:1']]);
+        $thread = $chat->start($request->user(), $data['listing_id']);
+
+        return redirect()->route('cabinet.chat', ['thread' => $thread->id]);
+    })->middleware('throttle:marketplace-web')->name('cabinet.chat.start');
     Route::middleware('phone.verified')->group(function () {
         Route::get('/sotuvchi/sozlash', [SellerOnboardingController::class, 'show'])->name('seller.onboarding');
         Route::post('/sotuvchi/sozlash', [SellerOnboardingController::class, 'store'])->name('seller.onboarding.store');

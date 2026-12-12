@@ -29,6 +29,16 @@
         </div>
         <aside class="space-y-5"><section class="panel p-6"><div class="flex flex-wrap gap-2"><span class="badge badge-outline">{{ config('marketplace.conditions.'.$listing->condition) }}</span><span class="badge badge-outline">{{ config('marketplace.offer_types.'.$listing->offer_type) }}</span>@if ($listing->promotion?->is_active && $listing->promotion->starts_at->lte(now()) && $listing->promotion->ends_at->gt(now()))<span class="badge badge-warning">Reklama</span>@endif</div><h1 class="mt-5 text-2xl font-bold tracking-tight">{{ $listing->title }}</h1><p class="muted mt-3">{{ $listing->city }}{{ $listing->region ? ', '.$listing->region : '' }}</p><p class="mt-6 text-3xl font-bold">{{ number_format((float) $listing->price, 0, '.', ' ') }} <span class="text-lg">{{ $listing->currency === 'UZS' ? 'so‘m' : 'USD' }}</span></p>@if ($listing->offer_type === 'rent')<p class="muted">Bir {{ mb_strtolower(config('marketplace.rental_periods.'.$listing->rental_period)) }} uchun</p>@endif @if ($listing->is_negotiable)<p class="mt-2 text-sm text-emerald-800">Narxi kelishiladi</p>@endif
             @if ($isDemo)<p class="muted mt-6">Bu test e’londa aloqa va savdo amallari mavjud emas.</p>@else<a href="tel:{{ $listing->contact_phone }}" class="btn btn-brand mt-6 w-full"><i data-icon="phone" aria-hidden="true"></i>{{ $listing->contact_phone }}</a>@endif<p class="muted mt-4">Sotuvchi: {{ $listing->business?->name ?? $listing->user->name }}</p>
+            @if (!$isDemo && auth()->id() !== $listing->user_id)
+                @auth
+                    <form method="post" action="{{ route('cabinet.chat.start') }}">@csrf
+                        <input type="hidden" name="listing_id" value="{{ $listing->id }}">
+                        <button class="btn btn-brand mt-4 w-full">Sotuvchiga yozish</button>
+                    </form>
+                @else
+                    <a class="btn mt-4 w-full" href="{{ route('login') }}">Yozish uchun kirish</a>
+                @endauth
+            @endif
             @if (\App\Services\TrustBadges::has($listing->user->verifications, 'phone', $listing->user->phone) && $listing->contact_phone === $listing->user->phone)<p class="mt-3 text-sm text-emerald-800">✓ Telefon tasdiqlangan</p>@endif
             @if (\App\Services\TrustBadges::has($listing->verifications, 'vehicle_inspection'))<p class="mt-2 text-sm text-emerald-800">✓ Transport ko‘rikdan o‘tgan</p>@endif
         </section>

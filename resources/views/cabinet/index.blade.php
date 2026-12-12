@@ -11,6 +11,7 @@
     <div class="shell seller-cabinet-grid">
         <aside class="seller-sidebar">@include('cabinet.nav', ['sidebar' => true])</aside>
         <div class="seller-workspace">
+            <a href="{{ route('cabinet.chat') }}" class="seller-primary" style="display:inline-flex;margin-bottom:12px">Xabarlar</a>
             <div class="seller-page-heading"><div><p class="seller-kicker">SIZNING ISH MAYDONINGIZ</p><h1>Mening e’lonlarim</h1><p>E’lonlaringizni boshqaring va yangi takliflar joylashtiring.</p></div><a href="{{ route('cabinet.listing.create') }}" class="seller-primary"><i data-icon="plus" aria-hidden="true"></i>E’lon joylashtirish</a></div>
             @if (session('status'))<p class="seller-success" role="status">{{ session('status') }}</p>@endif
             @if ($errors->any())<div class="seller-error" role="alert">@foreach ($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif

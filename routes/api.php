@@ -10,7 +10,22 @@ use App\Http\Controllers\Api\V1\ListingFormController;
 use App\Http\Controllers\Api\V1\ListingImageController;
 use App\Http\Controllers\Api\V1\MyBusinessController;
 use App\Http\Controllers\Api\V1\MyListingController;
+use App\Http\Controllers\Api\V1\MarketplaceConversationController;
 use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1/me/conversations')->name('api.v1.me.conversations.')
+    ->middleware(['auth:sanctum', 'throttle:marketplace-chat', 'cache.headers:private;no_store;max_age=0'])
+    ->group(function () {
+        Route::get('stream', [MarketplaceConversationController::class, 'stream'])->name('stream');
+        Route::get('/', [MarketplaceConversationController::class, 'index'])->name('index');
+        Route::post('/', [MarketplaceConversationController::class, 'store'])->name('store');
+        Route::get('{conversation}', [MarketplaceConversationController::class, 'show'])->whereNumber('conversation')->name('show');
+        Route::get('{conversation}/messages', [MarketplaceConversationController::class, 'messages'])->whereNumber('conversation')->name('messages.index');
+        Route::post('{conversation}/messages', [MarketplaceConversationController::class, 'send'])->whereNumber('conversation')->name('messages.store');
+        Route::patch('{conversation}/read', [MarketplaceConversationController::class, 'read'])->whereNumber('conversation')->name('read');
+        Route::get('{conversation}/messages/{message}/photo', [MarketplaceConversationController::class, 'photo'])->whereNumber(['conversation', 'message'])->name('messages.photo');
+        Route::get('{conversation}/messages/{message}/attachment', [MarketplaceConversationController::class, 'attachment'])->whereNumber(['conversation', 'message'])->name('messages.attachment');
+    });
 
 Route::prefix('v1')->name('api.v1.')->middleware('throttle:marketplace-api')->group(function () {
     require __DIR__.'/marketplace.php';

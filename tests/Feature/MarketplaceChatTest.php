@@ -170,6 +170,65 @@ class MarketplaceChatTest extends TestCase
         $this->patchJson('/api/v1/me/conversations/'.$otherId.'/read', ['last_read_message_id' => $message->id])->assertUnprocessable();
     }
 
+    public function test_conversation_provides_the_other_participants_avatar_when_set(): void
+    {
+        $buyer = User::factory()->create(['avatar_url' => '/storage/buyer.jpg']);
+        [$id, $listing] = $this->start(buyer: $buyer);
+        Sanctum::actingAs($listing->user);
+        $this->getJson('/api/v1/me/conversations/'.$id)
+            ->assertOk()->assertJsonPath('data.other_user.avatar_url', '/storage/buyer.jpg')
+            ->assertJsonMissingPath('data.other_user.email');
+    }
+
+    public function test_chat_files_are_private_downloads_with_idempotent_retries(): void
+    {
+        Storage::fake('local');
+        [$id, $listing, $buyer] = $this->start();
+        $path = "/api/v1/me/conversations/$id/messages";
+        foreach ([
+            ['file', 'Narxlar.txt', 'price list'],
+            ['audio', 'sound.wav', 'RIFF'.pack('V', 40).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('VV', 4, 0)],
+            ['video', 'car.mp4', pack('N', 24).'ftypisom'.pack('N', 512).'isommp42'],
+        ] as [$type, $name, $body]) {
+            Sanctum::actingAs($buyer);
+            $data = [
+                'type' => $type, 'client_request_id' => (string) Str::uuid(),
+                'attachment' => UploadedFile::fake()->createWithContent($name, $body),
+            ];
+            $response = $this->post($path, $data, ['Accept' => 'application/json'])->assertCreated()
+                ->assertJsonPath('data.attachment.name', $name)
+                ->assertJsonPath('data.attachment.bytes', strlen($body))
+                ->assertJsonMissingPath('data.photo_path');
+            $this->post($path, $data, ['Accept' => 'application/json'])->assertOk()
+                ->assertJsonPath('data.id', $response->json('data.id'));
+            $url = $response->json('data.attachment.url');
+            Sanctum::actingAs($listing->user);
+            $download = $this->get($url)->assertOk()->assertDownload($name)
+                ->assertHeader('Content-Type', 'application/octet-stream');
+            $this->assertSame($body, $download->streamedContent());
+            $this->getJson(str_replace('/attachment', '/photo', $url))->assertNotFound();
+            Sanctum::actingAs(User::factory()->create());
+            $this->getJson($url)->assertForbidden();
+        }
+        $this->assertCount(3, Storage::disk('local')->allFiles());
+    }
+
+    public function test_chat_attachment_rejects_bad_types_and_size(): void
+    {
+        Storage::fake('local');
+        [$id] = $this->start();
+        foreach ([
+            UploadedFile::fake()->createWithContent('not-a-pdf.pdf', 'plain text'),
+            UploadedFile::fake()->createWithContent('script.php', 'plain text'),
+            UploadedFile::fake()->create('big.txt', 8193, 'text/plain'),
+        ] as $file) {
+            $this->post("/api/v1/me/conversations/$id/messages", [
+                'type' => 'file', 'client_request_id' => (string) Str::uuid(), 'attachment' => $file,
+            ], ['Accept' => 'application/json'])->assertUnprocessable();
+        }
+        $this->assertEmpty(Storage::disk('local')->allFiles());
+    }
+
     public function test_bad_photo_and_forged_listing_card_are_rejected(): void
     {
         Storage::fake('local');

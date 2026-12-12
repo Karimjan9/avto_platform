@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class MarketplaceConversation extends Model
 {
@@ -32,9 +31,9 @@ class MarketplaceConversation extends Model
         return $this->hasMany(MarketplaceMessage::class, 'conversation_id');
     }
 
-    public function latestMessage(): HasOne
+    public function latestMessage(): BelongsTo
     {
-        return $this->hasOne(MarketplaceMessage::class, 'conversation_id')->latestOfMany();
+        return $this->belongsTo(MarketplaceMessage::class, 'last_message_id');
     }
 
     public function scopeForParticipant(Builder $query, int $userId): Builder
